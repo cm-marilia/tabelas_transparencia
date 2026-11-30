@@ -199,12 +199,42 @@
        O destino do postMessage é window.ORIGEM_PAI (defina-o na página).
        --------------------------------------------------------------------- */
 
+    /* Anti-oscilação. Se a mudança de altura do iframe fizer o conteúdo
+       mudar de largura (barra de rolagem aparecendo/sumindo, no iframe ou no
+       site pai), o texto quebra em outro ponto, a altura muda de novo e o
+       ajuste vira um laço: a página fica "tremendo". Quando a altura volta a
+       um valor já enviado há pouco (padrão A → B → A), é esse laço: ficamos
+       com a maior das duas e passamos a ignorar alturas entre A e B. Qualquer
+       altura fora dessa faixa (filtro, troca de página) desfaz a trava. */
+    var JANELA_OSCILACAO_MS = 1500;
+    var ultimaAlturaEnviada = 0;
+    var historicoAlturas = []; // [{ valor, quando }]
+    var travaOscilacao = null; // { min, max }
+
     /** Envia a altura atual do #wrapper ao site que hospeda o iframe. */
     function enviarAlturaIframe() {
         var wrapper = document.getElementById("wrapper");
         if (!wrapper) return;
+        var valor = Math.ceil(wrapper.getBoundingClientRect().height) + 40;
+        if (valor === ultimaAlturaEnviada) return;
+
+        if (travaOscilacao) {
+            if (valor >= travaOscilacao.min && valor <= travaOscilacao.max) return;
+            travaOscilacao = null;
+        }
+
+        var agora = Date.now();
+        historicoAlturas = historicoAlturas.filter(function (h) { return agora - h.quando < JANELA_OSCILACAO_MS; });
+        var voltando = historicoAlturas.some(function (h) { return h.valor === valor; });
+        if (voltando && valor < ultimaAlturaEnviada) {
+            travaOscilacao = { min: valor, max: ultimaAlturaEnviada };
+            return;
+        }
+
+        historicoAlturas.push({ valor: valor, quando: agora });
+        ultimaAlturaEnviada = valor;
         var destino = global.ORIGEM_PAI || "*";
-        global.parent.postMessage({ tipo: "ajustarAltura", valor: wrapper.offsetHeight + 40 }, destino);
+        global.parent.postMessage({ tipo: "ajustarAltura", valor: valor }, destino);
     }
 
     // Observa qualquer mudança de altura do conteúdo e reenvia sozinho.

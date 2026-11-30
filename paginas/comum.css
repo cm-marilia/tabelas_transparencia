@@ -23,6 +23,12 @@
 /* --------------------------------------------------------------------
    1. BASE E LAYOUT GERAL
    -------------------------------------------------------------------- */
+/* Reserva sempre o espaço da barra de rolagem vertical. Assim a largura do
+   conteúdo não muda quando a barra aparece ou some dentro do iframe, o texto
+   não quebra em outro ponto e a altura enviada ao site pai fica estável
+   (evita o laço de redimensionamento que faz a página "tremer"). */
+html { scrollbar-gutter: stable; }
+
 body { font-family: 'Inter', Arial, sans-serif; margin: 0; background: #f1f5f9; color: #1e293b; overflow-x: hidden; }
 
 /* Padding inferior maior (40px) dá respiro ao conteúdo dentro do iframe */
