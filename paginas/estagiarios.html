@@ -35,9 +35,6 @@
            Aqui só o essencial específico de estagiários. */
 
         .subtitulo-card { font-size: 12px; color: #64748b; font-weight: 500; text-transform: uppercase; }
-
-        /* Lotação/Admissão/Desligamento na mesma linha (só nesta página). */
-        .card-body { flex-direction: row; flex-wrap: wrap; }
     </style>
 </head>
 <body>
@@ -135,7 +132,7 @@
 <script src="comum.js"></script>
 
 <script>
-    /* removerAcentos, escapeHtml, escapeXml, formatarDataBR, buscarCSV,
+    /* removerAcentos, escapeHtml, escapeXml, parseDataBR, formatarDataBR, buscarCSV,
        indexarColunas, enviarAlturaIframe e o objeto Exportar vêm de comum.js. */
 
     // ==== CONFIGURAÇÃO =====================================================
@@ -239,12 +236,17 @@
 
     /**
      * Regras do filtro de período (mês/ano):
-     * - "Admissão": compara com a data de admissão
-     * - "Desligamento": compara com a data de desligamento
-     * - Sem tipo escolhido: basta a admissão OU o desligamento cair no
-     *   período (útil para "o que aconteceu em maio/2026?")
+     * - "Admissão": admitidos no período (ex.: "quem entrou em maio/2026")
+     * - "Desligamento": desligados no período
+     * - Sem tipo escolhido: quem ESTEVE NO QUADRO no período, isto é,
+     *   admitido até o fim do período e não desligado antes do início dele.
+     *   Ex.: Ano 2026 + Ativos = quadro atual inteiro; Ano 2026 sem
+     *   situação = quadro atual + quem saiu ao longo de 2026.
+     *   Só com Mês (sem Ano) não há período definido: nesse caso vale a
+     *   regra antiga, admissão OU desligamento naquele mês.
      *
-     * Ordenação: Ativos primeiro; dentro de cada grupo, ordem alfabética.
+     * Ordenação: Ativos primeiro, em ordem alfabética; depois os
+     * Desligados, do desligamento mais recente para o mais antigo.
      */
     function aplicarFiltros() {
         const txt = removerAcentos($('#filtroNome').val().toLowerCase());
@@ -260,6 +262,23 @@
             return (!mes || mm === mes) && (!ano || aaaa === ano);
         };
 
+        // Período inteiro escolhido (ano, ou mês + ano), para a regra
+        // "esteve no quadro". Fim = último dia do mês/ano.
+        let inicioPeriodo = null, fimPeriodo = null;
+        if (ano) {
+            const a = Number(ano);
+            inicioPeriodo = mes ? new Date(a, Number(mes) - 1, 1) : new Date(a, 0, 1);
+            fimPeriodo    = mes ? new Date(a, Number(mes), 0)     : new Date(a, 11, 31);
+        }
+
+        const esteveNoQuadro = (d) => {
+            const adm = parseDataBR(d.admissao);
+            const des = parseDataBR(d.desligamento);
+            if (adm && adm > fimPeriodo) return false;   // entrou depois do período
+            if (des && des < inicioPeriodo) return false; // saiu antes do período
+            return true;
+        };
+
         const res = dadosGlobais.filter(d => {
             const matchNome = !txt || d.busca_nome.includes(txt);
             const matchSit = !sit || d.situacao === sit;
@@ -271,22 +290,34 @@
 
                 if (tipoData === 'admissao') matchData = mAdm;
                 else if (tipoData === 'desligamento') matchData = mDes;
+                else if (ano) matchData = esteveNoQuadro(d);
                 else matchData = mAdm || mDes;
             }
             return matchNome && matchSit && matchData;
         });
 
-        res.sort((a, b) => {
-            if (a.situacao !== b.situacao) return a.situacao === "Ativo" ? -1 : 1;
-            return (a.nome || "").localeCompare(b.nome || "");
-        });
+        res.sort(ordenarRegistros);
 
         renderizarTabela(res);
     }
 
+    /** Ativos primeiro, em ordem alfabética; depois os Desligados, do
+        desligamento mais recente para o mais antigo (empate: alfabética). */
+    function ordenarRegistros(a, b) {
+        if (a.situacao !== b.situacao) return a.situacao === "Ativo" ? -1 : 1;
+        if (a.situacao === "Desligado") {
+            const da = parseDataBR(a.desligamento), db = parseDataBR(b.desligamento);
+            const ta = da ? da.getTime() : 0, tb = db ? db.getTime() : 0;
+            if (ta !== tb) return tb - ta;
+        }
+        return (a.nome || "").localeCompare(b.nome || "", "pt-BR");
+    }
+
     function limparFiltros() {
         $('#filtroNome').val('');
-        $('select').val('');
+        // Só os filtros da página: o seletor "Exibir N resultados" do
+        // DataTables também é um <select> e não deve ser apagado.
+        $('.painel-filtros select').val('');
         $('#filtroStatus').val('Ativo');
         aplicarFiltros();
     }
@@ -314,9 +345,11 @@
                                 <span class="status-badge ${statusClass}">${escapeHtml(d.situacao)}</span>
                             </div>
                             <div class="card-body">
-                                <div class="info-col"><span class="info-label">Lotação</span><span class="info-valor">Câmara Municipal de Marília</span></div>
-                                <div class="info-col"><span class="info-label">Admissão</span><span class="info-valor">${escapeHtml(formatarDataBR(d.admissao) || "—")}</span></div>
-                                <div class="info-col"><span class="info-label">Desligamento</span><span class="info-valor">${escapeHtml(formatarDataBR(d.desligamento) || "—")}</span></div>
+                                <div class="info-row">
+                                    <div class="info-col"><span class="info-label">Lotação</span><span class="info-valor">Câmara Municipal de Marília</span></div>
+                                    <div class="info-col"><span class="info-label">Admissão</span><span class="info-valor">${escapeHtml(formatarDataBR(d.admissao) || "—")}</span></div>
+                                    <div class="info-col"><span class="info-label">Desligamento</span><span class="info-valor">${escapeHtml(formatarDataBR(d.desligamento) || "—")}</span></div>
+                                </div>
                             </div>
                         </div>`;
                 }
