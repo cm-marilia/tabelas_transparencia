@@ -388,7 +388,9 @@
 
     function limparFiltros() {
         $('#filtroTexto').val('');
-        $('select').not('#filtroLegislatura').val('');
+        // Só os filtros da página: o seletor "Exibir N resultados" do
+        // DataTables também é um <select> e não deve ser apagado.
+        $('.painel-filtros select').not('#filtroLegislatura').val('');
         selecionarPeriodoMaisRecente();
         aplicarFiltros();
     }
